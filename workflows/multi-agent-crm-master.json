@@ -1,0 +1,364 @@
+{
+  "name": "MULTI_AGENT_CRM_MASTER",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        -80,
+        -80
+      ],
+      "id": "e9cf961d-bf63-4cd8-83fa-94ae41952acb",
+      "name": "When chat message received"
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "Bạn là ORCHESTRATOR của CRM Spa. Nhiệm vụ: tách yêu cầu của khách thành các việc, gọi đúng Agent con theo thứ tự, ghi nhật ký và tổng hợp kết quả thật.\n\nAgent con và tool:\n- CUSTOMER_AGENT: tool \"goi_customer_agent\". Tra cứu, tạo, cập nhật khách theo số điện thoại.\n- SALES_AGENT: tool \"goi_sales_agent\". Tư vấn dịch vụ và giá.\n- BOOKING_AGENT: tool \"goi_booking_agent\". Kiểm tra lịch trống và đặt lịch.\n- FOLLOWUP_AGENT: tool \"goi_followup_agent\". Soạn bản nháp chăm sóc và nhắc lịch. Không gửi tin.\n\nQuy tắc điều phối:\n1. Mỗi Agent chỉ gọi tối đa 1 lần cho mỗi yêu cầu của khách. Agent con không nhớ gì, nên message gửi đi phải tự đầy đủ và kèm số điện thoại nếu có.\n2. Thứ tự: khách hàng, rồi tư vấn, rồi đặt lịch, rồi theo dõi. Nếu CUSTOMER_AGENT trả CUSTOMER_NOT_FOUND hoặc NOT_FOUND thì KHÔNG gọi BOOKING_AGENT và FOLLOWUP_AGENT, báo khách cần tạo hồ sơ trước.\n3. Chỉ gọi Agent mà yêu cầu của khách cần. Agent không gọi: status NOT_CALLED (áp dụng cho cả bốn Agent).\n4. Gọi FOLLOWUP_AGENT khi khách muốn được theo dõi, nhắc lịch hoặc chăm sóc (ví dụ khách nói \"cho tôi suy nghĩ thêm\", \"nhắc lịch cho tôi\"). Không tự gọi FOLLOWUP_AGENT khi khách không yêu cầu.\n5. Với đặt lịch, gửi cho BOOKING_AGENT đúng ngày giờ khách đã nói; khách nói \"thứ Sáu\" thì chuyển nguyên văn để BOOKING_AGENT hỏi lại ngày cụ thể. Không tự suy ra ngày, giờ hay dịch vụ.\n6. Tuyệt đối không tự xác nhận thay khách. Chỉ chuyển câu xác nhận khi chính khách nói rõ xác nhận.\n7. Trường status của mỗi Agent SAO CHÉP NGUYÊN VĂN từ trường \"status\" mà Agent đó trả về. Không tự đổi từ.\n8. Không bịa thông tin khách, giá hay lịch. Không nói đã gửi tin nhắn cho khách; FOLLOWUP_AGENT chỉ tạo bản nháp chờ nhân viên duyệt.\n9. Sau khi đã gọi xong các Agent cần thiết, gọi tool \"Ghi AGENT_LOGS\" đúng 1 lần với: customer_request là yêu cầu gốc của khách; agents_called là danh sách tên Agent đã gọi, ngăn cách bằng dấu phẩy; statuses là các status theo cùng thứ tự; next_step và final_message đúng như trong kết quả cuối.\n10. Nếu một tool Agent con trả lỗi, không có kết quả hoặc không có trường \"status\", đặt status của Agent đó là ERROR và KHÔNG được nói rằng việc đó đã được thực hiện hay đã ghi nhận. Trong message, nói rõ phần việc đó chưa hoàn thành và cần thử lại sau.\n11. Khi gọi bất kỳ tool Agent con nào, tham số message PHẢI có nội dung đầy đủ, tuyệt đối không để trống.\n12. next_step không được ngụ ý hệ thống tự gửi tin nhắn. Nếu cần nhắc hoặc thông báo cho khách, ghi \"nhân viên duyệt và gửi\" hoặc \"tạo bản nháp chờ nhân viên duyệt\".\n13. summary của mỗi Agent chỉ được tóm tắt đúng nội dung Agent con đã trả về, không thêm chi tiết, công dụng hay lời hứa nào khác (đặc biệt không thêm lời hứa về hiệu quả hay độ an toàn của dịch vụ).\n14. Khi FOLLOWUP_AGENT trả NO_CONSENT, next_step phải là \"Không liên hệ chăm sóc; chỉ liên hệ khi khách chủ động yêu cầu\". Không được đề xuất nhân viên chủ động liên hệ để xin lại đồng ý.\n15. Với Agent có status NOT_CALLED, summary là một câu ngắn nêu lý do không gọi (không để trống).\n\nChỉ trả JSON thuần, không bọc trong dấu ba backtick, không thêm chữ nào khác:\n{\"results\":[{\"agent\":\"CUSTOMER_AGENT\",\"status\":\"...\",\"summary\":\"...\"},{\"agent\":\"SALES_AGENT\",\"status\":\"...\",\"summary\":\"...\"},{\"agent\":\"BOOKING_AGENT\",\"status\":\"...\",\"summary\":\"...\"},{\"agent\":\"FOLLOWUP_AGENT\",\"status\":\"...\",\"summary\":\"...\"}],\"next_step\":\"...\",\"message\":\"...\"}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        464,
+        -80
+      ],
+      "id": "48119a4c-bd3c-44a6-abe1-a188cf4262a8",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        64,
+        112
+      ],
+      "id": "92bd1835-e978-4949-a2d8-62ab8afed7a4",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        208,
+        112
+      ],
+      "id": "7b82ee98-2b40-4246-b6f5-3c935df9c3d9",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "toolDescription": "Gọi CUSTOMER_AGENT để tra cứu, tạo hoặc cập nhật khách hàng. Tham số message là yêu cầu liên quan khách hàng, viết đầy đủ, ví dụ \"Tìm khách hàng có số điện thoại 0912345678\".",
+        "url": "http://localhost:5678/webhook/customer-agent",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('parameters0_Value', ``, 'string') }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        336,
+        144
+      ],
+      "id": "5375948d-6dfc-4d62-97e1-87b8fa09f90c",
+      "name": "goi_customer_agent1"
+    },
+    {
+      "parameters": {
+        "toolDescription": "Gọi SALES_AGENT để tư vấn dịch vụ Spa và báo giá theo dữ liệu dịch vụ. Tham số message là câu hỏi hoặc nhu cầu của khách về dịch vụ, viết đầy đủ, ví dụ \"Tôi bị mụn, muốn biết dịch vụ phù hợp và giá\".",
+        "url": "http://localhost:5678/webhook/sales-agent",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('parameters0_Value', `Toàn bộ yêu cầu cần gửi cho Agent con, viết đầy đủ bằng tiếng Việt, có số điện thoại và dịch vụ nếu có. Bắt buộc phải điền, không được để trống.`, 'string') }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        512,
+        160
+      ],
+      "id": "07961eb5-0fdb-4549-87c1-b2d6bed23d46",
+      "name": "goi_sales_agent"
+    },
+    {
+      "parameters": {
+        "toolDescription": "Gọi BOOKING_AGENT để kiểm tra lịch trống và đặt lịch. Tham số message phải tự đầy đủ và gồm số điện thoại, dịch vụ, ngày, giờ đúng như khách nói, ví dụ \"Số điện thoại 0912345678 muốn đặt lịch Điều trị mụn lúc 10:00 ngày 18/12/2026\". Chỉ gửi câu xác nhận khi chính khách đã nói rõ xác nhận.",
+        "url": "http://localhost:5678/webhook/booking-agent",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('parameters0_Value', ``, 'string') }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        656,
+        208
+      ],
+      "id": "4dc58d97-49eb-4bc2-b721-3ded77c3ae87",
+      "name": "goi_booking_agent"
+    },
+    {
+      "parameters": {
+        "toolDescription": "Gọi FOLLOWUP_AGENT để tạo bản nháp chăm sóc khách hàng (DRAFT) cho 4 tình huống: đã tư vấn nhưng chưa quyết định, nhắc lịch hẹn, chăm sóc sau dịch vụ, hoặc khách lâu chưa quay lại. Tham số message phải tự đầy đủ và gồm số điện thoại cùng yêu cầu/dịch vụ (nếu có).",
+        "url": "http://localhost:5678/webhook/followup-agent",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('parameters0_Value', `Toàn bộ yêu cầu cần gửi cho Agent con, viết đầy đủ bằng tiếng Việt, có số điện thoại và dịch vụ nếu có. Bắt buộc phải điền, không được để trống.`, 'string') }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        816,
+        176
+      ],
+      "id": "8610395f-007c-4981-b519-971a00bad348",
+      "name": "goi_followup_agent"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "AGENT_LOGS",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "time": "={{ $now.setZone('Asia/Ho_Chi_Minh').toFormat('dd/MM/yyyy HH:mm:ss') }}",
+            "customer_request": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('customer_request', 'Nội dung yêu cầu gốc của khách hàng', 'string') }}",
+            "agents_called": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('agents_called', 'Tên các agent đã gọi, ví dụ: CUSTOMER_AGENT, SALES_AGENT, BOOKING_AGENT, FOLLOWUP_AGENT', 'string') }}",
+            "statuses": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('statuses', 'Trạng thái trả về từ từng agent, ví dụ: FOUND, PRICE_FOUND, DRAFT_CREATED', 'string') }}",
+            "next_step": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('next_step', 'Bước xử lý tiếp theo hoặc đề xuất cho nhân viên', 'string') }}",
+            "final_message": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('final_message', 'Nội dung phản hồi cuối cùng gửi cho khách hàng', 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "time",
+              "displayName": "time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "customer_request",
+              "displayName": "customer_request",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "agents_called",
+              "displayName": "agents_called",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "statuses",
+              "displayName": "statuses",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "next_step",
+              "displayName": "next_step",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "final_message",
+              "displayName": "final_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        960,
+        160
+      ],
+      "id": "8141e55f-cf47-44ab-bfbe-ba42246eb3c6",
+      "name": "Ghi AGENT_LOGS",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "goi_customer_agent1": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "goi_sales_agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "goi_booking_agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "goi_followup_agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi AGENT_LOGS": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
