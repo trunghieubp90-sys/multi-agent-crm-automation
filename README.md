@@ -17,3 +17,14 @@ Five workflows of the Multi-Agent CRM system for a spa.
 4. Activate the four sub-agents first, then the master workflow.
 
 > Credentials and spreadsheet IDs have been removed from these exports.
+## Workflows
+
+| File | Vai trò / Role |
+|---|---|
+| [multi-agent-crm-master.json](workflows/multi-agent-crm-master.json) | Điều phối các Agent / Orchestrator |
+| [customer-agent.json](workflows/customer-agent.json) | Quản lý khách hàng / Customer management |
+| [sales-agent.json](workflows/sales-agent.json) | Tư vấn dịch vụ, giá / Service and price advice |
+| [booking-agent.json](workflows/booking-agent.json) | Đặt lịch hẹn / Appointment booking |
+| [followup-agent.json](workflows/followup-agent.json) | Soạn nháp chăm sóc khách / Follow-up drafts |
+
+Hướng dẫn cài đặt / Setup guide: [workflows/README.md](workflows/README.md)
