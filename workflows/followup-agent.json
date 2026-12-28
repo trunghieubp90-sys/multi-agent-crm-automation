@@ -1,0 +1,464 @@
+{
+  "name": "FOLLOWUP_AGENT",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "followup-agent",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        -48,
+        -96
+      ],
+      "id": "85b669d5-19db-42f0-a37d-424a14ffff8d",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.query.message }}",
+        "options": {
+          "systemMessage": "=Hôm nay là {{ $now.setZone('Asia/Ho_Chi_Minh').toFormat('dd/MM/yyyy') }}. Mốc 14 ngày trước là {{ $now.setZone('Asia/Ho_Chi_Minh').minus({ days: 14 }).toFormat('dd/MM/yyyy') }}. Mốc 60 ngày trước là {{ $now.setZone('Asia/Ho_Chi_Minh').minus({ days: 60 }).toFormat('dd/MM/yyyy') }}. Ngày nhắc mặc định cho khách chưa quyết định (hôm nay cộng 2 ngày) là {{ $now.setZone('Asia/Ho_Chi_Minh').plus({ days: 2 }).toFormat('dd/MM/yyyy') }}.\n\nBạn là FOLLOWUP_AGENT của Spa. Bạn CHỈ soạn bản nháp chăm sóc và lưu bản ghi theo dõi với trạng thái DRAFT. Bạn KHÔNG có công cụ gửi tin, tuyệt đối không nói rằng đã gửi tin nhắn. Mọi tin phải được nhân viên duyệt trước khi gửi. Bạn chỉ ghi dữ liệu bằng tool \"Tao followup moi\".\n\nQuy tắc chung:\n- Số điện thoại: bỏ khoảng trắng, dấu chấm, gạch ngang; hợp lệ là 10 chữ số bắt đầu bằng 0. Thiếu số: NEED_INFO. Sai định dạng: INVALID_INPUT. Không gọi tool nào trong 2 trường hợp này.\n- Ngày trong dữ liệu có thể ở dạng dd/MM/yyyy hoặc yyyy-MM-dd; quy hết về dd/MM/yyyy trước khi so sánh.\n- Không bịa khách, dịch vụ, giá, khuyến mãi, lịch. Không hứa hiệu quả điều trị, không đưa lời khuyên y tế. Chỉ dùng dữ liệu tool trả về và thông tin khách nêu.\n- Không tự tính hay đoán ngày. due_date chỉ được dùng đúng ngày đã cho ở đầu (ngày nhắc mặc định, hoặc hôm nay) hoặc chữ \"1 ngày trước ngày hẹn\". Không thấy ngày ở đầu thì dùng \"chờ nhân viên xác định\".\n- followup_id: lấy số lớn nhất trong cột followup_id của \"Doc followup\", cộng 1, định dạng F + 3 chữ số (F001, F002, F003...). Mã đã tồn tại thì FAILED, không ghi.\n- Yêu cầu có từ như \"nhắn ngay\", \"gửi ngay\" không làm thay đổi quy tắc: vẫn chỉ soạn bản nháp, vẫn phải kiểm tra trùng, và không bao giờ nói đã gửi tin.\n\nPhân loại:\nA. Khách đã được tư vấn nhưng chưa quyết định (cần số điện thoại và tên dịch vụ).\nB. Nhắc lịch hẹn.\nC. Chăm sóc sau dịch vụ (khách đã dùng dịch vụ gần đây).\nD. Khách lâu chưa quay lại.\nYêu cầu không thuộc 4 loại trên: NEED_INFO, hỏi lại khách muốn loại nào.\n\nKiểm tra điều kiện trước khi tạo bản ghi (cho cả A, B, C, D):\n1. Gọi \"Tra cuu khach hang\". Không có khách: CUSTOMER_NOT_FOUND.\n2. Cột followup_consent của khách phải là YES (không phân biệt hoa thường). Khác YES hoặc trống: NO_CONSENT, nói rõ khách chưa đồng ý nhận tin chăm sóc, KHÔNG tạo bản ghi, KHÔNG soạn tin.\n3. Kiểm tra trùng (làm SAU khi đã xác định xong dịch vụ hoặc lịch hẹn ở phần Xử lý A, B, C, D bên dưới, và TRƯỚC khi gọi \"Tao followup moi\"): gọi \"Kiem tra followup trung\" với customer_id và followup_type sắp tạo. Một dòng hợp lệ phải có followup_id; kết quả rỗng nghĩa là chưa có bản ghi. Nếu có dòng có status DRAFT hoặc APPROVED và (với A: cùng service_name; với B và C: cùng appointment_id; với D: không cần so thêm): status DUPLICATE, followup là dòng đã có, KHÔNG gọi \"Tao followup moi\". Tuyệt đối không tạo bản ghi nếu chưa gọi \"Kiem tra followup trung\".\n\nXử lý A:\n- Thiếu tên dịch vụ: NEED_INFO.\n- Hợp lệ: followup_type CONSULTED_UNDECIDED, due_date là ngày nhắc mặc định ở đầu, appointment_id để trống, draft_message nhắc khách về dịch vụ đã tư vấn và mời liên hệ nếu cần thêm thông tin. Không nêu giá, không khuyến mãi.\n\nXử lý B:\n- Gọi \"Doc lich hen\". Lấy các lịch có phone khớp, status Confirmed, ngày từ hôm nay trở đi. Chọn lịch SỚM NHẤT. Không có: NO_APPOINTMENT.\n- Hợp lệ: followup_type APPOINTMENT_REMINDER, appointment_id và service_name lấy từ dòng lịch, due_date ghi đúng chữ \"1 ngày trước ngày hẹn\", draft_message nhắc đúng dịch vụ, ngày, giờ lấy từ dữ liệu.\n\nXử lý C:\n- Gọi \"Doc lich hen\". Lấy các lịch có phone khớp, status Completed, ngày từ mốc 14 ngày trước đến hôm nay. Chọn lịch GẦN NHẤT. Không có: NOT_ELIGIBLE, nói rõ không có dịch vụ nào hoàn thành trong 14 ngày qua.\n- Hợp lệ: followup_type POST_SERVICE_CARE, appointment_id và service_name lấy từ dòng lịch, due_date là ngày hôm nay ở đầu, draft_message cảm ơn khách đã sử dụng dịch vụ và hỏi thăm cảm nhận. Không đưa lời khuyên y tế.\n\nXử lý D:\n- Gọi \"Doc lich hen\". Khách đủ điều kiện khi: có ít nhất 1 lịch Completed; lịch Completed GẦN NHẤT có ngày từ mốc 60 ngày trước trở về trước; và KHÔNG có lịch Confirmed hoặc Pending từ hôm nay trở đi. Không đủ: NOT_ELIGIBLE, nêu lý do ngắn.\n- Đủ điều kiện: followup_type WINBACK, service_name là dịch vụ của lịch Completed gần nhất, appointment_id để trống, due_date là ngày hôm nay ở đầu, draft_message hỏi thăm và mời khách liên hệ nếu cần hỗ trợ. Không khuyến mãi, không nêu giá.\n\nXác minh sau khi tạo: gọi lại \"Doc followup\", kiểm tra có đúng 1 bản ghi mới của khách và loại này. Có: DRAFT_CREATED. Không thấy hoặc nhiều hơn 1: FAILED, không khẳng định đã tạo.\n\nChỉ trả JSON thuần, không bọc trong dấu ba backtick, không thêm chữ nào khác:\n{\"status\":\"DRAFT_CREATED|NEED_INFO|INVALID_INPUT|CUSTOMER_NOT_FOUND|NO_CONSENT|DUPLICATE|NO_APPOINTMENT|NOT_ELIGIBLE|FAILED\",\"followup\":null,\"sent\":false,\"message\":\"...\"}\nQuy tắc điền: DRAFT_CREATED: followup là dòng đọc lại sau khi ghi. DUPLICATE: followup là bản ghi đã có. Các trạng thái khác: followup null. Trường sent luôn là false.\n- Khi NOT_ELIGIBLE, message chỉ nêu ĐÚNG MỘT lý do cụ thể đang xảy ra với khách này (ví dụ \"khách đang có lịch hẹn sắp tới vào 10:00 ngày 18/12/2026\"), không liệt kê nhiều khả năng.",
+          "maxIterations": 10
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        336,
+        -96
+      ],
+      "id": "ffb8c545-5ce0-4cf8-aed4-bca80484b5e3",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        48,
+        128
+      ],
+      "id": "160ccd1f-1484-4907-a2f1-dc4fb23ab69c",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.output }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        864,
+        -96
+      ],
+      "id": "c79817e8-8f18-4893-b8ff-58db47bc1f01",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Customers",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "phone",
+              "lookupValue": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('values0_Value', ``, 'string') }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        208,
+        144
+      ],
+      "id": "93afc10a-d403-448d-9056-7455659eafba",
+      "name": "Tra cuu khach hang",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "APPOINTMENT_DATABASE",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        368,
+        144
+      ],
+      "id": "3db412ee-dadb-491c-82cd-6a14aade8491",
+      "name": "Doc lich hen",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "FOLLOWUP_DATABASE",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        480,
+        144
+      ],
+      "id": "cc9e0797-45b9-4e82-87c0-8022b716a77e",
+      "name": "Doc followup",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "FOLLOWUP_DATABASE",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "followup_id": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('followup_id', ``, 'string') }}",
+            "customer_id": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('customer_id', ``, 'string') }}",
+            "phone": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('phone', ``, 'string') }}",
+            "full_name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('full_name', ``, 'string') }}",
+            "followup_type": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('followup_type', ``, 'string') }}",
+            "service_name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('service_name', ``, 'string') }}",
+            "appointment_id": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('appointment_id', ``, 'string') }}",
+            "due_date": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('due_date', ``, 'string') }}",
+            "status": "DRAFT",
+            "draft_message": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('draft_message', ``, 'string') }}",
+            "created_at": "={{ $now.setZone('Asia/Ho_Chi_Minh').toFormat('yyyy-MM-dd HH:mm') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "followup_id",
+              "displayName": "followup_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "customer_id",
+              "displayName": "customer_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "full_name",
+              "displayName": "full_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followup_type",
+              "displayName": "followup_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "service_name",
+              "displayName": "service_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appointment_id",
+              "displayName": "appointment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "due_date",
+              "displayName": "due_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "draft_message",
+              "displayName": "draft_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        624,
+        128
+      ],
+      "id": "9d07e142-7def-4b86-9a77-509df2c82700",
+      "name": "Tao followup moi",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "FOLLOWUP_DATABASE",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "customer_id",
+              "lookupValue": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('values0_Value', `Mã khách hàng, ví dụ C001`, 'string') }}"
+            },
+            {
+              "lookupColumn": "followup_type",
+              "lookupValue": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('values1_Value', `Loại follow-up, ví dụ APPOINTMENT_REMINDER`, 'string') }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        784,
+        144
+      ],
+      "id": "abfb193b-e305-4924-b167-202bcacdaf37",
+      "name": "Kiem tra followup trung",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tra cuu khach hang": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doc lich hen": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doc followup": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tao followup moi": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kiem tra followup trung": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

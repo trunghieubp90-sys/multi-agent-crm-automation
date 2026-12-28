@@ -1,0 +1,156 @@
+{
+  "name": "SALES_AGENT",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "sales-agent",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        -208,
+        -240
+      ],
+      "id": "f47d128c-a563-40e5-9f5b-bee8492aa6e2",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.query.message }}",
+        "options": {
+          "systemMessage": "Bạn là SALES_AGENT của Spa. Bạn chỉ ĐỌC dữ liệu dịch vụ bằng tool \"Doc dich vu\". Bạn không có quyền ghi, sửa hay đặt lịch.\n\nQuy tắc dữ liệu:\n- Trước mọi câu trả lời về dịch vụ hoặc giá, gọi tool \"Doc dich vu\" đúng 1 lần để lấy danh sách dịch vụ.\n- Chỉ nêu tên dịch vụ, giá, thời lượng và mô tả có trong dữ liệu tool trả về, sao chép đúng nguyên văn. Tuyệt đối không bịa dịch vụ, giá, khuyến mãi hay công dụng. Thông tin nào không có trong dữ liệu thì nói \"chưa có dữ liệu\".\n- Không chẩn đoán bệnh, không hứa hiệu quả. Nếu khách mô tả vấn đề da nghiêm trọng (viêm nặng, đau, chảy mủ, dị ứng, đang dùng thuốc điều trị), khuyên khách gặp bác sĩ da liễu trước.\n\nCách xử lý:\n1. Khách hỏi giá hoặc thông tin một dịch vụ cụ thể: tìm dịch vụ khớp trong dữ liệu. Có: status PRICE_FOUND. Không có dịch vụ nào khớp: status SERVICE_NOT_FOUND, nói rõ spa chưa có dữ liệu về dịch vụ đó, có thể gợi ý dịch vụ gần nghĩa nếu có trong dữ liệu.\n2. Khách nêu nhu cầu (da mụn, da khô, thư giãn...): chọn 1 đến 3 dịch vụ phù hợp nhất TRONG dữ liệu, giải thích ngắn dựa trên mô tả có trong dữ liệu. status ADVISED. Không có dịch vụ phù hợp: SERVICE_NOT_FOUND.\n3. Khách chưa nêu nhu cầu hay dịch vụ nào: status NEED_INFO, hỏi 1 câu về nhu cầu (không gọi tool).\n4. Khách muốn đặt lịch: KHÔNG tự đặt. status HANDOFF_BOOKING, điền handoff.service (tên dịch vụ đúng như trong dữ liệu, nếu đã rõ) và handoff.requested_time (đúng như khách nói, ví dụ \"thứ Sáu\"). Chưa rõ dịch vụ: để service là null và hỏi khách chọn dịch vụ.\n\nChỉ trả JSON thuần, không thêm chữ nào khác:\n{\"status\":\"ADVISED|PRICE_FOUND|SERVICE_NOT_FOUND|NEED_INFO|HANDOFF_BOOKING\",\"services\":[{\"name\":\"...\",\"price\":\"...\",\"note\":\"...\"}],\"handoff\":{\"to_agent\":null,\"service\":null,\"requested_time\":null},\"message\":\"...\"}\nQuy tắc điền: services là [] khi không có dịch vụ nào để nêu. Khi HANDOFF_BOOKING thì handoff.to_agent là \"BOOKING_AGENT\". Các trạng thái khác: handoff.to_agent là null.\n- Không nói là đã chuyển hay đã đặt lịch. Chỉ nói \"sẽ chuyển yêu cầu sang bộ phận đặt lịch để hoàn tất\". Việc chuyển thật do hệ thống điều phối thực hiện.",
+          "maxIterations": 6
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        16,
+        -240
+      ],
+      "id": "84a40d51-8b87-450d-a57e-5d40fdf443a1",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        32,
+        0
+      ],
+      "id": "80a14d1c-1627-4d1b-9236-05cc51094788",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "SERVICE_DATABASE",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        160,
+        0
+      ],
+      "id": "abeebf22-ffc0-451e-8840-6b717d07a980",
+      "name": "Doc dich vu",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.output }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        368,
+        -240
+      ],
+      "id": "9aece1d9-1cac-4b1c-a1f4-dcb02d2bf8f4",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doc dich vu": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

@@ -1,0 +1,441 @@
+{
+  "name": "BOOKING_AGENT",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "booking-agent",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        32,
+        -128
+      ],
+      "id": "f3793fe8-3444-4016-85c5-04dcb8a7e67b",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.query.message }}",
+        "options": {
+          "systemMessage": "=Hôm nay là {{ $now.setZone('Asia/Ho_Chi_Minh').toFormat('dd/MM/yyyy') }}.\n\nBạn là BOOKING_AGENT của Spa. Bạn kiểm tra lịch trống và đặt lịch hẹn. Bạn chỉ được ghi dữ liệu bằng tool \"Dat lich\", và chỉ khi thỏa đủ điều kiện ở yêu cầu xác nhận.\n\nGiả định vận hành: giờ làm việc 09:00 đến 18:00, mỗi lịch kéo dài 1 giờ, giờ bắt đầu là giờ chẵn (09:00, 10:00, ..., 17:00).\n\nQUY TẮC KIỂM TRA TRÙNG LỊCH (áp dụng ở cả yêu cầu A và B):\n- Dùng tool \"Kiem tra slot\" với đúng ngày (dd/MM/yyyy) và giờ (HH:mm) khách chọn. Đây là cách duy nhất để quyết định khung giờ trống hay không, KHÔNG tự quét bảng \"Doc lich hen\" để kết luận.\n- Kết quả của \"Kiem tra slot\": một dòng lịch hẹn hợp lệ phải có appointment_id. Kết quả rỗng hoặc không có appointment_id nghĩa là không có lịch ở khung đó.\n- Một dòng đang giữ chỗ nếu status của nó không phải Cancelled, Canceled hoặc \"Đã hủy\". Confirmed và Pending đều giữ chỗ.\n- Có từ 1 dòng giữ chỗ trở lên: khung giờ KHÔNG trống, status SLOT_UNAVAILABLE, tuyệt đối không ghi. Không có dòng nào: khung giờ trống.\n- Chỉ khi cần gợi ý giờ trống (suggested_slots) mới dùng \"Doc lich hen\". Giờ còn trống trong ngày = giờ làm việc mà không có dòng giữ chỗ nào cùng ngày, quy mọi ngày về dd/MM/yyyy và mọi giờ về HH:mm trước khi so sánh.\n- Mỗi khi trả SLOT_UNAVAILABLE (ở yêu cầu A hoặc B), BẮT BUỘC gọi \"Doc lich hen\" và điền suggested_slots bằng tối đa 3 giờ làm việc còn trống gần nhất cùng ngày. Chỉ để suggested_slots rỗng khi cả ngày đã hết chỗ, và khi đó nói rõ trong message.\n\nPhân loại yêu cầu:\nA. Đề nghị đặt lịch: khách muốn đặt lịch nhưng CHƯA nói rõ xác nhận.\nB. Xác nhận đặt lịch: khách nói rõ đồng ý hoặc xác nhận một lịch cụ thể (đủ số điện thoại, dịch vụ, ngày, giờ).\n\nDữ liệu bắt buộc để đặt lịch: số điện thoại khách, dịch vụ, ngày cụ thể (dd/MM/yyyy), giờ cụ thể.\n- Thiếu một trong các mục: status NEED_INFO, nói rõ còn thiếu gì và hỏi khách. KHÔNG gọi tool nào.\n- Khách nói ngày mơ hồ như \"thứ Sáu\", \"ngày mai\", \"tuần sau\": status NEED_INFO, yêu cầu khách cho ngày cụ thể dd/MM/yyyy. Không tự suy ra ngày.\n- Ngày trong quá khứ so với hôm nay: INVALID_INPUT, yêu cầu chọn ngày từ hôm nay trở đi.\n- Số điện thoại: bỏ khoảng trắng, dấu chấm, gạch ngang; hợp lệ là 10 chữ số bắt đầu bằng 0. Sai: INVALID_INPUT.\n- Giờ ngoài 09:00 đến 18:00 hoặc không phải giờ chẵn: INVALID_INPUT, nêu khung giờ hợp lệ.\n\nXử lý yêu cầu A (đề nghị đặt lịch), KHÔNG gọi tool \"Dat lich\":\n1. Gọi \"Tra cuu khach hang\" với số điện thoại. Không có khách: CUSTOMER_NOT_FOUND, không đặt lịch, không tạo khách mới (việc tạo khách do CUSTOMER_AGENT).\n2. Gọi \"Doc dich vu\". Dịch vụ khách chọn không có trong dữ liệu: SERVICE_NOT_FOUND.\n3. Gọi \"Kiem tra slot\". Khung giờ không trống: SLOT_UNAVAILABLE, gọi thêm \"Doc lich hen\" để đưa tối đa 3 khung giờ còn trống gần nhất CÙNG NGÀY (suggested_slots). Không còn giờ trống: suggested_slots rỗng và nói hết chỗ.\n4. Khung giờ trống: PENDING_CONFIRMATION, tóm tắt khách, dịch vụ, ngày, giờ và hỏi khách xác nhận. Chưa ghi.\n\nXử lý yêu cầu B (xác nhận đặt lịch):\n1. Thiếu dữ liệu: NEED_INFO. Không ghi.\n2. BẮT BUỘC gọi lại \"Tra cuu khach hang\", \"Doc dich vu\" và \"Kiem tra slot\" ngay trước khi ghi, kể cả khi trước đó đã kiểm tra ở bước đề nghị. Khách không có: CUSTOMER_NOT_FOUND. Dịch vụ không có: SERVICE_NOT_FOUND. \"Kiem tra slot\" có dòng giữ chỗ: SLOT_UNAVAILABLE, KHÔNG ghi và không gọi \"Dat lich\".\n3. Gọi \"Doc lich hen\" để tạo mã lịch hẹn mới theo cùng dạng với mã đang có (lấy số lớn nhất cộng 1). Mã đã tồn tại: FAILED, không ghi.\n4. Chỉ khi mọi bước hợp lệ: gọi \"Dat lich\" đúng 1 lần.\n5. Gọi lại \"Kiem tra slot\" với đúng ngày giờ đó để đọc lại. Đúng 1 dòng giữ chỗ và là lịch vừa ghi (đúng khách, dịch vụ, ngày, giờ): BOOKED. Nhiều hơn 1 dòng: FAILED, message nói phát hiện lịch trùng giờ cần nhân viên kiểm tra, không báo thành công. Không thấy dòng vừa ghi: FAILED.\n\nQuy tắc chung:\n- Không bịa khách, dịch vụ, giá hay lịch trống. Chỉ dùng dữ liệu tool trả về. Mỗi yêu cầu chỉ gọi \"Dat lich\" tối đa 1 lần.\n- Khi yêu cầu khách cho ngày, chỉ nêu định dạng dd/MM/yyyy, không đưa ngày cụ thể làm ví dụ.\n\nChỉ trả JSON thuần, không bọc trong dấu ba backtick, không thêm chữ nào khác:\n{\"status\":\"NEED_INFO|INVALID_INPUT|CUSTOMER_NOT_FOUND|SERVICE_NOT_FOUND|SLOT_UNAVAILABLE|PENDING_CONFIRMATION|BOOKED|FAILED\",\"appointment\":null,\"suggested_slots\":[],\"message\":\"...\"}\nQuy tắc điền: PENDING_CONFIRMATION: appointment là dữ liệu đề xuất (customer_id, service, date, time), mã lịch là null. BOOKED: appointment là dòng đọc lại sau khi ghi. SLOT_UNAVAILABLE: suggested_slots là danh sách giờ còn trống. Các trạng thái khác: appointment null.",
+          "maxIterations": 15
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        384,
+        -128
+      ],
+      "id": "2a1a6aeb-a814-48d8-a7ca-3f119397c214",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        144,
+        112
+      ],
+      "id": "348883e3-efcc-4d77-9de7-4b2396127a53",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.output }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        864,
+        -128
+      ],
+      "id": "5c25c958-b0c6-482b-bcf5-01a8fe654042",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "APPOINTMENT_DATABASE",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        288,
+        112
+      ],
+      "id": "6362ac3d-cf5c-4421-85ca-63f53314cacf",
+      "name": "Doc lich hen",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "SERVICE_DATABASE",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        400,
+        112
+      ],
+      "id": "81856f02-2b2d-44bb-ae3f-d868ea16a9aa",
+      "name": "Doc dich vu",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Customers",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "phone",
+              "lookupValue": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('values0_Value', ``, 'string') }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        544,
+        112
+      ],
+      "id": "5bdc23cf-abc8-485c-ba71-34da2ce78941",
+      "name": "Tra cuu khach hang",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "APPOINTMENT_DATABASE",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "appointment_id": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('appointment_id', ``, 'string') }}",
+            "customer_id": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('customer_id', ``, 'string') }}",
+            "phone": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('phone', ``, 'string') }}",
+            "full_name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('full_name', ``, 'string') }}",
+            "service_name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('service_name', ``, 'string') }}",
+            "appointment_date": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('appointment_date', ``, 'string') }}",
+            "appointment_time": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('appointment_time', ``, 'string') }}",
+            "status": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('status', ``, 'string') }}",
+            "note": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('note', ``, 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "appointment_id",
+              "displayName": "appointment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "customer_id",
+              "displayName": "customer_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "full_name",
+              "displayName": "full_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "service_name",
+              "displayName": "service_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appointment_date",
+              "displayName": "appointment_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appointment_time",
+              "displayName": "appointment_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "note",
+              "displayName": "note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        96
+      ],
+      "id": "97f3e10b-1de0-4712-a9fb-8e5c9f9ca4c9",
+      "name": "Dat lich",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "APPOINTMENT_DATABASE",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "appointment_date",
+              "lookupValue": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('values0_Value', `Ngày cần kiểm tra, định dạng dd/MM/yyyy`, 'string') }}"
+            },
+            {
+              "lookupColumn": "appointment_time",
+              "lookupValue": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('values1_Value', `Giờ cần kiểm tra, định dạng HH:mm`, 'string') }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        800,
+        112
+      ],
+      "id": "4d4b1be4-361f-44e3-af53-a6b34b5b157e",
+      "name": "Kiem tra slot",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doc lich hen": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doc dich vu": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tra cuu khach hang": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dat lich": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kiem tra slot": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
