@@ -19,5 +19,6 @@ used to validate the Multi-Agent CRM system.
 
 The system has been tested with 9 end-to-end scenarios.
 
-Detailed test evidence will be added after
-reviewing and sanitizing screenshots.
+Test evidence: successful end-to-end executions in n8n.
+
+![End-to-End Testing](../screenshots/06-e2e-testing.png)
