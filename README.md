@@ -1,22 +1,8 @@
-# n8n Workflows
+# Multi-Agent CRM Automation
 
-Five workflows of the Multi-Agent CRM system for a spa.
+Hệ thống CRM nhiều Agent cho spa, xây bằng n8n, Google Gemini và Google Sheets.
+A multi-agent CRM system for a spa, built with n8n, Google Gemini and Google Sheets.
 
-| File | Role |
-|---|---|
-| [multi-agent-crm-master.json](multi-agent-crm-master.json) | Orchestrator: routes requests to sub-agents and logs results |
-| [customer-agent.json](customer-agent.json) | Looks up and creates customers, updates phone numbers |
-| [sales-agent.json](sales-agent.json) | Advises on services and prices |
-| [booking-agent.json](booking-agent.json) | Checks available slots and books appointments |
-| [followup-agent.json](followup-agent.json) | Drafts follow-up messages for staff approval (never sends) |
-
-## Setup
-1. Import all five files into n8n.
-2. Create Google Gemini and Google Sheets credentials and select them in each node.
-3. Replace `YOUR_SPREADSHEET_ID` by selecting your own sheet in each Google Sheets node.
-4. Activate the four sub-agents first, then the master workflow.
-
-> Credentials and spreadsheet IDs have been removed from these exports.
 ## Workflows
 
 | File | Vai trò / Role |
@@ -28,3 +14,23 @@ Five workflows of the Multi-Agent CRM system for a spa.
 | [followup-agent.json](workflows/followup-agent.json) | Soạn nháp chăm sóc khách / Follow-up drafts |
 
 Hướng dẫn cài đặt / Setup guide: [workflows/README.md](workflows/README.md)
+
+## Screenshots
+
+### Master Orchestrator
+![Master Orchestrator](screenshots/01-master-orchestrator.png)
+
+### Customer Agent
+![Customer Agent](screenshots/02-customer-agent.png)
+
+### Sales Agent
+![Sales Agent](screenshots/03-sales-agent.png)
+
+### Booking Agent
+![Booking Agent](screenshots/04-booking-agent.png)
+
+### Follow-up Agent
+![Follow-up Agent](screenshots/05-followup-agent.png)
+
+### End-to-End Testing
+![End-to-End Testing](screenshots/06-e2e-testing.png)
